@@ -1,0 +1,69 @@
+<!doctype html>
+<html lang="ja"><head><meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
+<meta name="referrer" content="no-referrer"><meta name="robots" content="noindex,nofollow">
+<title>X情報収集｜全文</title>
+<style>
+:root{color-scheme:light dark;--bg:#edf3f7;--panel:#fff;--ink:#102137;--sub:#40566b;--accent:#07626a}
+@media(prefers-color-scheme:dark){:root{--bg:#0e1a29;--panel:#16263a;--ink:#eff7ff;--sub:#b7cbdf;--accent:#9ceddf}}
+*[hidden]{display:none!important}*{box-sizing:border-box}body{margin:0;background:var(--bg);color:var(--ink);font:16px/1.75 system-ui,sans-serif}
+main{max-width:680px;margin:auto;padding:max(20px,env(safe-area-inset-top)) 16px max(24px,env(safe-area-inset-bottom))}
+header,section,aside,footer{background:var(--panel);border-radius:20px;padding:16px 20px;margin:0 0 12px}
+h1,h2,p,li{overflow-wrap:anywhere}h1{font-size:clamp(1.4rem,5vw,2rem);line-height:1.3;margin:.3em 0}h2{font-size:1.06rem;margin:0 0 .4em}p{margin:.2em 0;white-space:pre-wrap}
+small{color:var(--sub)}aside{border-inline-start:5px solid var(--accent)}ul{padding-inline-start:1.2rem;margin:.3em 0}a{color:var(--accent);display:inline-flex;align-items:center;min-height:44px}a:focus-visible{outline:2px solid currentColor}
+</style>
+</head><body><main>
+<header><small>X情報収集 / RESEARCH</small><h1 id="title">全文ビューア</h1><p id="status" role="status">読み込み中…</p></header>
+<article id="report" hidden>
+<section><h2>要点</h2><ul id="bullets"></ul></section>
+<aside><h2>実務への影響</h2><p id="impact"></p></aside>
+<section><h2>調査レポート全文</h2><p id="body"></p></section>
+<section><h2>リプライからの補足</h2><ul id="replies"></ul></section>
+<footer><p id="usage"></p><a id="source" hidden target="_blank" rel="noopener noreferrer">元のX投稿を開く ↗</a></footer>
+</article></main>
+<script>
+const el=k=>document.getElementById(k);
+const asText=(v,max)=>typeof v==="string"?v.trim().slice(0,max):"";
+const count=n=>Number.isSafeInteger(n)&&n>=0?n.toLocaleString("ja-JP"):"—";
+function sourceLink(raw){
+  try{
+    const u=new URL(raw);
+    if(u.protocol==="https:"&&!u.port&&!u.username&&!u.password&&
+       /^(www\.)?(x|twitter)\.com$/.test(u.hostname)&&
+       /^\/[a-zA-Z0-9_]{1,15}\/status\/[0-9]+\/?$/.test(u.pathname))
+      return "https://x.com"+u.pathname;
+  }catch(_){ }
+  return null;
+}
+(async()=>{
+  const id=new URLSearchParams(location.search).getAll("id");
+  if(id.length!==1||!(/^[a-f0-9]{32}$/.test(id[0]))){
+    el("status").textContent="リンクを確認してください。";return;
+  }
+  const abort=new AbortController(),timer=setTimeout(()=>abort.abort(),8000);
+  try{
+    const r=await fetch("./data/"+id[0]+".json",{redirect:"error",credentials:"omit",cache:"no-store",signal:abort.signal});
+    if(!r.ok)throw Error("load");
+    const d=await r.json();
+    if(!d||!asText(d.title,160)||!asText(d.body,60000))throw Error("content");
+    el("title").textContent=asText(d.title,160);
+    el("impact").textContent=asText(d.impact,1500)||"補足なし";
+    el("body").textContent=asText(d.body,60000);
+    const lines=Array.isArray(d.replies)?d.replies.slice(0,20).map(s=>asText(s,2500)).filter(Boolean):[];
+    for(const s of lines.length?lines:["補足なし"]){
+      const li=document.createElement("li");li.textContent=s;el("replies").append(li);
+    }
+    const bl=Array.isArray(d.bullets)?d.bullets.slice(0,3).map(s=>asText(s,300)).filter(Boolean):[];
+    for(const s of bl){const li=document.createElement("li");li.textContent=s;el("bullets").append(li);}
+    if(!bl.length)el("bullets").parentElement.hidden=true;
+    const u=d.usage&&typeof d.usage==="object"?d.usage:{};
+    const parts=[["入力",u.input],["キャッシュ読込",u.cached],["出力",u.output],["推論",u.reasoning],["合計",u.total]].filter(([,v])=>Number.isSafeInteger(v)&&v>=0).map(([k,v])=>k+" "+count(v));
+    const model=asText(d.model,80);
+    el("usage").textContent=(model?"["+model+"] ":"")+"トークン："+(parts.length?parts.join(" ／ "):"—");
+    const url=sourceLink(d.source);
+    if(url){el("source").href=url;el("source").hidden=false;}
+    el("report").hidden=false;el("status").hidden=true;
+  }catch(_){el("status").textContent="読み込めません。通知から開き直してください。";}
+  finally{clearTimeout(timer);}
+})();
+</script></body></html>

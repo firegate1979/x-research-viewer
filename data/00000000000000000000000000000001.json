@@ -1,0 +1,10 @@
+{
+  "title": "動作確認用サンプル：X情報収集 全文ビューア",
+  "bullets": ["これは表示確認用のサンプルです", "実データは送信時に32桁IDで追加されます"],
+  "impact": "サンプルのため実務影響はありません。<b>HTMLは文字として表示されます</b>",
+  "body": "ここに調査レポート全文が入ります。\n\n改行も保持されます。\n<script>alert(1)</script> は実行されず文字として表示されます。",
+  "replies": ["リプライ補足のサンプル1", "リプライ補足のサンプル2"],
+  "source": "https://x.com/XDevelopers/status/1",
+  "model": "x_research / grok grok-4.7",
+  "usage": {"input": 1234, "cached": 100, "output": 567, "reasoning": 89, "total": 1990}
+}
