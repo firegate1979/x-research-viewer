@@ -1,0 +1,21 @@
+{
+ "title": "WOFF全文ビューア疎通テスト",
+ "bullets": [
+  "Flexカードの「全文をひらく」ボタンからWOFFで全文ビューアが開くかを確認します",
+  "GitHub Pages上の公開JSON（32桁ID）を読み込んで表示します"
+ ],
+ "impact": "本テストが通れば、以後の定期X情報収集は要点カード＋全文ビューアの形式へ移行できます。",
+ "body": "これはX情報収集の全文ビューア（WOFF）の疎通テストです。\n\n確認項目：\n1. iOS／AndroidのLINE WORKSアプリ内でWOFFブラウザとして全文が開くこと\n2. PC版では外部ブラウザで開くこと\n3. 「元のX投稿を開く」リンクが別画面で開くこと\n\n<b>このタグは文字として表示されればXSS対策OKです</b>",
+ "replies": [
+  "補足リプライ（テスト）：リプライ・引用RTの要約はここに表示されます。"
+ ],
+ "source": "https://x.com/XDevelopers/status/1",
+ "model": "x_research / test",
+ "usage": {
+  "input": 1200,
+  "cached": 300,
+  "output": 450,
+  "reasoning": 80,
+  "total": 2030
+ }
+}
