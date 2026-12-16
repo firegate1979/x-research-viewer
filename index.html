@@ -10,10 +10,12 @@
 main{max-width:680px;margin:auto;padding:max(20px,env(safe-area-inset-top)) 16px max(24px,env(safe-area-inset-bottom))}
 header,section,aside,footer{background:var(--panel);border-radius:20px;padding:16px 20px;margin:0 0 12px}
 h1,h2,p,li{overflow-wrap:anywhere}h1{font-size:clamp(1.4rem,5vw,2rem);line-height:1.3;margin:.3em 0}h2{font-size:1.06rem;margin:0 0 .4em}p{margin:.2em 0;white-space:pre-wrap}
-small{color:var(--sub)}aside{border-inline-start:5px solid var(--accent)}ul{padding-inline-start:1.2rem;margin:.3em 0}a{color:var(--accent);display:inline-flex;align-items:center;min-height:44px}a:focus-visible{outline:2px solid currentColor}
+small{color:var(--sub)}aside{border-inline-start:5px solid var(--accent)}ul{padding-inline-start:1.2rem;margin:.3em 0}select{width:100%;min-height:44px;font:inherit;color:var(--ink);background:var(--bg);border:1px solid var(--sub);border-radius:10px;padding:0 8px;margin:4px 0 8px}#notice{color:var(--sub);font-size:.9rem}
+a{color:var(--accent);display:inline-flex;align-items:center;min-height:44px}a:focus-visible{outline:2px solid currentColor}
 </style>
 </head><body><main>
-<header><small>X情報収集 / RESEARCH</small><h1 id="title">全文ビューア</h1><p id="status" role="status">読み込み中…</p></header>
+<header><small>X情報収集 / RESEARCH</small>
+<nav id="picker" hidden><label for="history"><small>過去のレポート</small></label><select id="history"></select></nav><h1 id="title">全文ビューア</h1><p id="status" role="status">読み込み中…</p><p id="notice" hidden></p></header>
 <article id="report" hidden>
 <section><h2>要点</h2><ul id="bullets"></ul></section>
 <aside><h2>実務への影響</h2><p id="impact"></p></aside>
@@ -23,6 +25,7 @@ small{color:var(--sub)}aside{border-inline-start:5px solid var(--accent)}ul{padd
 </article></main>
 <script>
 const el=k=>document.getElementById(k);
+const HEX=/^[a-f0-9]{32}$/;
 const asText=(v,max)=>typeof v==="string"?v.trim().slice(0,max):"";
 const count=n=>Number.isSafeInteger(n)&&n>=0?n.toLocaleString("ja-JP"):"—";
 function sourceLink(raw){
@@ -35,35 +38,128 @@ function sourceLink(raw){
   }catch(_){ }
   return null;
 }
-(async()=>{
-  const id=new URLSearchParams(location.search).getAll("id");
-  if(id.length!==1||!(/^[a-f0-9]{32}$/.test(id[0]))){
-    el("status").textContent="リンクを確認してください。";return;
+function decodeAll(v){
+  let out=[String(v||"")];
+  for(let i=0;i<3;i++){
+    try{const d=decodeURIComponent(out[out.length-1].replace(/\+/g," "));if(d===out[out.length-1])break;out.push(d);}catch(_){break;}
   }
+  return out;
+}
+function hexIn(str){
+  const m=String(str||"").toLowerCase().match(/(?:^|[^a-f0-9])([a-f0-9]{32})(?![a-f0-9])/);
+  return m?m[1]:null;
+}
+function idFromParams(qs){
+  try{
+    const p=new URLSearchParams(qs);
+    for(const v of p.getAll("id")){const t=v.trim().toLowerCase();if(HEX.test(t))return t;}
+  }catch(_){ }
+  return null;
+}
+/* WOFF passes the path/query of the WOFF URL either appended to the endpoint
+   (?id=...) or wrapped in woff.state (e.g. ?woff.state=%2F%3Fid%3D...). */
+function findId(){
+  const qs=location.search;
+  let id=idFromParams(qs);if(id)return id;
+  let states=[];
+  try{states=new URLSearchParams(qs).getAll("woff.state");}catch(_){ }
+  for(const st of states){
+    for(const d of decodeAll(st)){
+      const q=d.indexOf("?");
+      id=idFromParams(q>=0?d.slice(q+1):d)||hexIn(d.split(/[?&#]/)[0]);
+      if(id)return id;
+    }
+  }
+  for(const d of decodeAll(location.hash.replace(/^#/,""))){
+    const q=d.indexOf("?");
+    id=idFromParams(q>=0?d.slice(q+1):d)||hexIn(d);if(id)return id;
+  }
+  for(const d of decodeAll(location.pathname)){id=hexIn(d);if(id)return id;}
+  for(const st of states){for(const d of decodeAll(st)){id=hexIn(d);if(id)return id;}}
+  return null;
+}
+/* Fallback: let the WOFF SDK restore woff.state (it may redirect to the final URL). */
+function woffRestore(){
+  return new Promise(res=>{
+    let woffId=null;
+    try{const m=new URL(document.referrer).pathname.match(/^\/woff\/([A-Za-z0-9_-]{4,64})/);if(m)woffId=m[1];}catch(_){ }
+    if(!woffId||!/woff\.state=/.test(location.search))return res(null);
+    const done=v=>{clearTimeout(t);res(v);},t=setTimeout(()=>res(null),5000);
+    const s=document.createElement("script");
+    s.src="https://static.worksmobile.net/static/wm/woff/edge/3.7.4/sdk.js";s.charset="utf-8";
+    s.onerror=()=>done(null);
+    s.onload=()=>{try{window.woff.init({woffId}).then(()=>done(findId()),()=>done(null));}catch(_){done(null);}};
+    document.head.append(s);
+  });
+}
+async function getJSON(path){
   const abort=new AbortController(),timer=setTimeout(()=>abort.abort(),8000);
   try{
-    const r=await fetch("./data/"+id[0]+".json",{redirect:"error",credentials:"omit",cache:"no-store",signal:abort.signal});
+    const r=await fetch(path,{redirect:"error",credentials:"omit",cache:"no-store",signal:abort.signal});
     if(!r.ok)throw Error("load");
-    const d=await r.json();
-    if(!d||!asText(d.title,160)||!asText(d.body,60000))throw Error("content");
-    el("title").textContent=asText(d.title,160);
-    el("impact").textContent=asText(d.impact,1500)||"補足なし";
-    el("body").textContent=asText(d.body,60000);
-    const lines=Array.isArray(d.replies)?d.replies.slice(0,20).map(s=>asText(s,2500)).filter(Boolean):[];
-    for(const s of lines.length?lines:["補足なし"]){
-      const li=document.createElement("li");li.textContent=s;el("replies").append(li);
+    return await r.json();
+  }finally{clearTimeout(timer);}
+}
+function valid(d){return d&&typeof d==="object"&&asText(d.title,160)&&asText(d.body,60000);}
+function render(d){
+  el("title").textContent=asText(d.title,160);
+  document.title="X情報収集｜"+asText(d.title,60);
+  el("impact").textContent=asText(d.impact,1500)||"補足なし";
+  el("body").textContent=asText(d.body,60000);
+  el("replies").replaceChildren();el("bullets").replaceChildren();
+  const lines=Array.isArray(d.replies)?d.replies.slice(0,20).map(s=>asText(s,2500)).filter(Boolean):[];
+  for(const s of lines.length?lines:["補足なし"]){const li=document.createElement("li");li.textContent=s;el("replies").append(li);}
+  const bl=Array.isArray(d.bullets)?d.bullets.slice(0,3).map(s=>asText(s,300)).filter(Boolean):[];
+  for(const s of bl){const li=document.createElement("li");li.textContent=s;el("bullets").append(li);}
+  el("bullets").parentElement.hidden=!bl.length;
+  const u=d.usage&&typeof d.usage==="object"?d.usage:{};
+  const parts=[["入力",u.input],["キャッシュ読込",u.cached],["出力",u.output],["推論",u.reasoning],["合計",u.total]].filter(([,v])=>Number.isSafeInteger(v)&&v>=0).map(([k,v])=>k+" "+count(v));
+  const model=asText(d.model,80);
+  el("usage").textContent=(model?"["+model+"] ":"")+"トークン："+(parts.length?parts.join(" ／ "):"—");
+  const url=sourceLink(d.source);
+  el("source").hidden=!url;if(url)el("source").href=url;
+  el("report").hidden=false;el("status").hidden=true;
+}
+async function load(id){
+  if(id){
+    try{const d=await getJSON("./data/"+id+".json");if(valid(d)){render(d);return id;}}catch(_){ }
+  }
+  const d=await getJSON("./data/latest.json");
+  if(!valid(d))throw Error("content");
+  render(d);
+  if(id||!el("notice").textContent){el("notice").textContent="最新のレポートを表示しています。";el("notice").hidden=false;}
+  return typeof d.id==="string"&&HEX.test(d.id)?d.id:null;
+}
+async function picker(current){
+  try{
+    const idx=await getJSON("./data/index.json");
+    const items=(idx&&Array.isArray(idx.items)?idx.items:[]).filter(i=>i&&HEX.test(String(i.id))).slice(0,60);
+    if(items.length<2)return;
+    const sel=el("history");
+    for(const i of items){
+      const o=document.createElement("option");o.value=i.id;
+      o.textContent=asText(i.title,80)||i.id.slice(0,8);
+      if(i.id===current)o.selected=true;sel.append(o);
     }
-    const bl=Array.isArray(d.bullets)?d.bullets.slice(0,3).map(s=>asText(s,300)).filter(Boolean):[];
-    for(const s of bl){const li=document.createElement("li");li.textContent=s;el("bullets").append(li);}
-    if(!bl.length)el("bullets").parentElement.hidden=true;
-    const u=d.usage&&typeof d.usage==="object"?d.usage:{};
-    const parts=[["入力",u.input],["キャッシュ読込",u.cached],["出力",u.output],["推論",u.reasoning],["合計",u.total]].filter(([,v])=>Number.isSafeInteger(v)&&v>=0).map(([k,v])=>k+" "+count(v));
-    const model=asText(d.model,80);
-    el("usage").textContent=(model?"["+model+"] ":"")+"トークン："+(parts.length?parts.join(" ／ "):"—");
-    const url=sourceLink(d.source);
-    if(url){el("source").href=url;el("source").hidden=false;}
-    el("report").hidden=false;el("status").hidden=true;
-  }catch(_){el("status").textContent="読み込めません。通知から開き直してください。";}
-  finally{clearTimeout(timer);}
+    if(!items.some(i=>i.id===current)){
+      const o=document.createElement("option");o.value="";o.textContent="（表示中のレポート）";o.selected=true;o.disabled=true;sel.prepend(o);
+    }
+    sel.onchange=async()=>{
+      if(!HEX.test(sel.value))return;
+      el("notice").hidden=true;
+      try{await load(sel.value);scrollTo(0,0);}catch(_){ }
+    };
+    el("picker").hidden=false;
+  }catch(_){ }
+}
+(async()=>{
+  let id=findId();
+  if(!id)id=await woffRestore();
+  try{
+    const shown=await load(id);
+    picker(shown);
+  }catch(_){
+    el("status").textContent="読み込めません。通信状況を確認して開き直してください。";
+  }
 })();
 </script></body></html>
